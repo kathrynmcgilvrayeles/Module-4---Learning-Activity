@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Arrange the Steps — Source Verification</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --pink:#e72582;
+      --grey:#abb5bf;
+      --blue:#1f2a52;
+      --teal:#00bec7;
+      --light:#d2f0f0;
+      --darker:#2e4d6b;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; color:var(--blue); background:linear-gradient(180deg, #ffffff 0, var(--light) 100%);
+    }
+    .wrap{max-width:1000px; margin:48px auto; padding:24px;}
+    .board{
+      background:#fff; border:2px solid var(--grey); border-radius:16px; padding:16px; box-shadow:0 8px 24px rgba(0,0,0,.06);
+    }
+    .list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px;}
+    .item{
+      display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px;
+      border:2px solid var(--grey); background:var(--darker); color:#fff; border-radius:12px; padding:14px 14px; cursor:grab;
+    }
+    .item:active{cursor:grabbing}
+    .num{
+      width:36px; height:36px; display:grid; place-items:center; background:var(--teal); color:#00222a; font-weight:700; border-radius:50%; border:2px solid #ffffff33;
+    }
+    .text{line-height:1.4}
+    .controls{display:flex; gap:6px}
+    .btn{
+      border:0; padding:8px 10px; border-radius:10px; background:var(--pink); color:#fff; font-weight:600; cursor:pointer;
+    }
+    .btn:focus{outline:3px solid var(--teal); outline-offset:2px}
+    .ghost{opacity:.4}
+    .actions{display:flex; gap:12px; justify-content:flex-end; margin-top:16px}
+    .cta{background:var(--blue)}
+    .secondary{background:var(--grey); color:#132;}
+    .feedback{margin-top:14px; font-weight:700}
+    .ok{color:var(--teal)}
+    .err{color:var(--pink)}
+    .tag{display:inline-block; font-size:12px; font-weight:700; color:var(--blue); background:var(--light); padding:4px 8px; border-radius:999px; border:1px solid var(--teal)}
+    .item:focus-within{box-shadow:0 0 0 3px var(--teal)}
+    @media (max-width:640px){
+      .item{grid-template-columns:1fr auto;}
+      .num{display:none}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p id="instructions" class="tag">Drag items to reorder. Keyboard users can use the Move Up and Move Down buttons on each step.</p>
+    <div class="board">
+      <ol id="list" class="list" aria-label="Reorder the steps"> </ol>
+      <div class="actions">
+        <button id="check" class="btn cta">Check answer</button>
+        <button id="shuffle" class="btn secondary">Reset / Shuffle</button>
+      </div>
+      <p id="feedback" class="feedback" aria-live="polite"></p>
+    </div>
+  </div>
+  <script>
+    const steps = [
+      { id: 1, text: 'Access the original website or document linked by the AI.' },
+      { id: 2, text: 'Inspect the AI‑provided link or reference for its authenticity and source reputation.' },
+      { id: 3, text: 'Carefully read the original source to locate the specific information the AI referenced.' },
+      { id: 4, text: "Compare the AI’s output directly against the details found in the original source." },
+      { id: 5, text: 'Evaluate the overall credibility, publication date, and potential bias of the original source.' },
+    ];
+    const correct = steps.map(s => String(s.id));
+    const list = document.getElementById('list');
+    const feedback = document.getElementById('feedback');
+    function fisherYatesShuffle(arr){
+      for(let i = arr.length - 1; i > 0; i--){
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+    function buildList(order){
+      list.innerHTML = '';
+      order.forEach((s, idx)=>{
+        const li = document.createElement('li');
+        li.className = 'item';
+        li.draggable = true;
+        li.dataset.id = s.id;
+        li.innerHTML = `<div class="num">${idx+1}</div><div class="text">${s.text}</div><div class="controls"><button class="btn" data-move="up">↑</button><button class="btn" data-move="down">↓</button></div>`;
+        list.appendChild(li);
+      })
+    }
+    let dragSrcEl = null;
+    list.addEventListener('dragstart', e => {
+      const li = e.target.closest('.item');
+      if(!li) return;
+      dragSrcEl = li;
+      li.classList.add('ghost');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', li.dataset.id);
+    });
+    list.addEventListener('dragend', e => {
+      const li = e.target.closest('.item');
+      if(li) li.classList.remove('ghost');
+    });
+    list.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const afterElement = getDragAfterElement(list, e.clientY);
+      const draggable = dragSrcEl;
+      if(!draggable) return;
+      if(afterElement == null){
+        list.appendChild(draggable);
+      } else {
+        list.insertBefore(draggable, afterElement);
+      }
+      renumber();
+    });
+    function getDragAfterElement(container, y){
+      const els = [...container.querySelectorAll('.item:not(.ghost)')];
+      return els.reduce((closest, child)=>{
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - box.height/2;
+        if(offset < 0 && offset > closest.offset){
+          return { offset, element: child };
+        } else {
+          return closest;
+        }
+      }, {offset: Number.NEGATIVE_INFINITY}).element;
+    }
+    list.addEventListener('click', e =>{
+      const btn = e.target.closest('button[data-move]');
+      if(!btn) return;
+      const li = e.target.closest('.item');
+      if(btn.dataset.move === 'up' && li.previousElementSibling){
+        list.insertBefore(li, li.previousElementSibling);
+      }
+      if(btn.dataset.move === 'down' && li.nextElementSibling){
+        list.insertBefore(li.nextElementSibling, li);
+      }
+      renumber();
+    });
+    function currentOrder(){
+      return [...list.querySelectorAll('.item')].map(el => el.dataset.id);
+    }
+    function renumber(){
+      [...list.querySelectorAll('.num')].forEach((n,i)=> n.textContent = i+1);
+    }
+    document.getElementById('check').addEventListener('click', () =>{
+      const isCorrect = JSON.stringify(currentOrder()) === JSON.stringify(correct);
+      if(isCorrect){
+        feedback.textContent = 'Correct! Move onto the final Module.';
+        feedback.className = 'feedback ok';
+      } else {
+        feedback.textContent = 'Incorrect, try again.';
+        feedback.className = 'feedback err';
+      }
+    });
+    document.getElementById('shuffle').addEventListener('click', init);
+    function init(){
+      const shuffled = fisherYatesShuffle([...steps]);
+      buildList(shuffled);
+      feedback.textContent = '';
+    }
+    init();
+  </script>
+</body>
+</html>
